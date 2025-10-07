@@ -1,31 +1,16 @@
-import {
-  McpServer,
-  ResourceTemplate,
-} from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import express from "express";
 import { z } from "zod";
 import dotenv from "dotenv";
+import {
+  inmemoryTasks,
+  taskSchema,
+  updateTaskSchema,
+} from "./inmemory/tasks.js";
+import { register as registerTaskList } from "./features/tasks/task-list.js";
 
 dotenv.config();
-
-const taskSchema = z.object({
-  detail: z.string(),
-  status: z.enum(["pending", "in_progress", "completed"]),
-});
-
-const updateTaskSchema = z
-  .object({
-    position: z.number(),
-  })
-  .extend(taskSchema.shape);
-
-let TASKS_MEMORY: z.infer<typeof taskSchema>[] = [
-  {
-    detail: "Task 1",
-    status: "pending",
-  },
-];
 
 // Create an MCP server
 const server = new McpServer({
@@ -49,7 +34,7 @@ server.registerTool(
     status: "pending" | "in_progress" | "completed";
   }) => {
     const newTask = { detail, status };
-    TASKS_MEMORY.push(newTask);
+    inmemoryTasks.addTask(newTask);
     return {
       content: [
         {
@@ -61,20 +46,7 @@ server.registerTool(
   }
 );
 
-server.registerTool(
-  "tasks/list",
-  {
-    title: "List Tasks",
-    description: "List all tasks",
-  },
-  async () => {
-    return {
-      content: [
-        { type: "text", text: JSON.stringify({ tasks: TASKS_MEMORY }) },
-      ],
-    };
-  }
-);
+registerTaskList(server);
 
 server.registerTool(
   "tasks/update",
@@ -84,9 +56,11 @@ server.registerTool(
     inputSchema: updateTaskSchema.shape,
   },
   async ({ detail, status, position }: z.infer<typeof updateTaskSchema>) => {
-    const taskIndex = TASKS_MEMORY.findIndex((_, index) => index === position);
+    const taskIndex = inmemoryTasks
+      .getTasks()
+      .findIndex((_, index) => index === position);
     if (taskIndex !== -1) {
-      TASKS_MEMORY[taskIndex] = { detail, status };
+      inmemoryTasks.updateTask({ detail, status, position });
       return {
         content: [{ type: "text", text: JSON.stringify({ success: true }) }],
       };
@@ -114,31 +88,11 @@ server.registerTool(
     inputSchema: deleteTaskSchema.shape,
   },
   async ({ position }: z.infer<typeof deleteTaskSchema>) => {
-    const initialLength = TASKS_MEMORY.length;
-    TASKS_MEMORY = TASKS_MEMORY.filter((_, index) => index !== position);
-    const success = TASKS_MEMORY.length < initialLength;
+    inmemoryTasks.deleteTask(position);
     return {
-      content: [{ type: "text", text: JSON.stringify({ success }) }],
+      content: [{ type: "text", text: JSON.stringify({ success: true }) }],
     };
   }
-);
-
-// Add a dynamic greeting resource
-server.registerResource(
-  "greeting",
-  new ResourceTemplate("greeting://{name}", { list: undefined }),
-  {
-    title: "Greeting Resource", // Display name for UI
-    description: "Dynamic greeting generator",
-  },
-  async (uri, { name }) => ({
-    contents: [
-      {
-        uri: uri.href,
-        text: `Hello, ${name}!`,
-      },
-    ],
-  })
 );
 
 // Set up Express and HTTP transport
