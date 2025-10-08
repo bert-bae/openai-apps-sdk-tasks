@@ -1,31 +1,34 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { TaskListCarouselHtmlTemplate } from "@repo/ui";
 import { readFileSync } from "fs";
 import { inmemoryTasks } from "../../inmemory/tasks.js";
 
 export const register = (server: McpServer) => {
-  const TASK_LIST_JS = readFileSync("web/dist/task-list.js", "utf8");
-  const TASK_LIST_CSS = (() => {
-    try {
-      return readFileSync("web/dist/kanban.css", "utf8");
-    } catch {
-      return ""; // CSS optional
-    }
-  })();
+  // Load the TaskListCarousel component bundle
+  const TASK_LIST_CAROUSEL_JS = readFileSync(
+    "node_modules/@repo/ui/dist/TaskListCarousel/sdk.mjs",
+    "utf8"
+  );
 
   server.registerResource(
-    "tasklist-widget",
-    "ui://widget/task-list.html",
+    "tasklist-carousel-widget",
+    "ui://widget/task-list-carousel.html",
     {},
     async () => ({
       contents: [
         {
-          uri: "ui://widget/task-list.html",
+          uri: "ui://widget/task-list-carousel.html",
           mimeType: "text/html+skybridge",
-          text: `
-          <div id="task-list-root"></div>
-          ${TASK_LIST_CSS ? `<style>${TASK_LIST_CSS}</style>` : ""}
-          <script type="module">${TASK_LIST_JS}</script>
-        `.trim(),
+          text: TaskListCarouselHtmlTemplate(TASK_LIST_CAROUSEL_JS),
+          _meta: {
+            "openai/widgetCSP": {
+              connect_domains: [],
+              resource_domains: [],
+            },
+            "openai/widgetDescription":
+              "Renders an interactive carousel UI showcasing the task list with horizontal scrolling navigation.",
+            "openai/widgetPrefersBorder": true,
+          },
         },
       ],
     })
@@ -35,21 +38,26 @@ export const register = (server: McpServer) => {
     "tasks/list",
     {
       title: "List Tasks",
-      description: "List all tasks",
+      description: "List all tasks in an interactive carousel view",
       _meta: {
-        "openai/outputTemplate": "ui://widget/task-list.html",
-        "openai/toolInvocation/invoking": "Displaying the list",
-        "openai/toolInvocation/invoked": "Displayed the list",
+        "openai/outputTemplate": "ui://widget/task-list-carousel.html",
+        "openai/toolInvocation/invoking": "Loading task carousel...",
+        "openai/toolInvocation/invoked": "Task carousel displayed",
+        "openai/widgetAccessible": true,
       },
     },
     async () => {
+      const tasks = inmemoryTasks.getTasks();
       return {
         content: [
           {
             type: "text",
-            text: JSON.stringify({ tasks: inmemoryTasks.getTasks() }),
+            text: `Displaying ${tasks.length} tasks in carousel format`,
           },
         ],
+        structuredContent: {
+          tasks: tasks,
+        },
       };
     }
   );
